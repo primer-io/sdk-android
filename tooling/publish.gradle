@@ -19,3 +19,15 @@ mavenPublishing {
         description.set(artifactDescription)
     }
 }
+
+// Test fixtures are test helpers for this repo's own unit tests (testFixtures(project(":arch-core"))), not part of the
+// SDK, so they are left out of the published component.
+afterEvaluate {
+    def component = components.findByName("release")
+    ["releaseTestFixturesVariantReleaseApiPublication", "releaseTestFixturesVariantReleaseRuntimePublication"].each { name ->
+        def configuration = configurations.findByName(name)
+        if (configuration != null) {
+            component.withVariantsFromConfiguration(configuration) { skip() }
+        }
+    }
+}
