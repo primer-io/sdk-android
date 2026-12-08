@@ -65,7 +65,6 @@ class PrimerHeadlessUniversalCheckout private constructor() :
                         if (serializedSettings != null) {
                             put(HeadlessUniversalCheckoutAnalyticsConstants.SETTINGS_PARAM, serializedSettings)
                         }
-                        put(HeadlessUniversalCheckoutAnalyticsConstants.CLIENT_TOKEN_PARAM, clientToken)
                     },
                 ),
             )

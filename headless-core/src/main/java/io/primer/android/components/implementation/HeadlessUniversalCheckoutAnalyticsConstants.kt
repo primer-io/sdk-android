@@ -9,7 +9,6 @@ internal object HeadlessUniversalCheckoutAnalyticsConstants {
     const val CLEANUP_METHOD = "PrimerHeadlessUniversalCheckout.cleanup"
 
     const val SETTINGS_PARAM = "sdkSettings"
-    const val CLIENT_TOKEN_PARAM = "clientToken"
 
     // PrimerHeadlessUniversalCheckoutListener
     const val ON_BEFORE_PAYMENT_COMPLETED = "PrimerHeadlessUniversalCheckout.onBeforePaymentCreated"
