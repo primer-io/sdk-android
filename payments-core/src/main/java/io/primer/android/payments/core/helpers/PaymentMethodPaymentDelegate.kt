@@ -63,7 +63,7 @@ abstract class PaymentMethodPaymentDelegate(
      */
     open suspend fun resumePayment(resumeToken: String) =
         resumePaymentHandler.handle(resumeToken = resumeToken, paymentId = payment?.id)
-            .onSuccess { decision ->
+            .flatMap { decision ->
                 when (decision) {
                     is PaymentDecision.Error -> {
                         errorHandler.handle(
@@ -88,12 +88,7 @@ abstract class PaymentMethodPaymentDelegate(
                     }
                 }.map { decision }
             }
-            .onFailure {
-                errorHandler.handle(
-                    error = baseErrorResolver.resolve(it),
-                    payment = null,
-                )
-            }
+            .onFailure { handleError(it) }
 
     /**
      * Called when the [payment decision][PaymentDecision] is in a [pending][PaymentDecision.Pending] state.

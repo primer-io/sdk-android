@@ -20,10 +20,13 @@ import io.primer.android.data.settings.internal.PrimerConfig
 import io.primer.android.domain.error.models.PrimerError
 import io.primer.android.domain.payments.create.model.Payment
 import io.primer.android.errors.domain.BaseErrorResolver
+import io.primer.android.payments.core.create.domain.handler.PaymentMethodTokenHandler
+import io.primer.android.payments.core.create.domain.model.PaymentDecision
 import io.primer.android.payments.core.create.domain.repository.PaymentResultRepository
 import io.primer.android.payments.core.helpers.CheckoutErrorHandler
 import io.primer.android.payments.core.helpers.CheckoutSuccessHandler
 import io.primer.android.payments.core.helpers.ManualFlowSuccessHandler
+import io.primer.android.payments.core.resume.domain.handler.PaymentResumeHandler
 import io.primer.android.payments.core.resume.domain.handler.PendingResumeHandler
 import io.primer.android.stripe.ach.api.additionalInfo.AchAdditionalInfo
 import io.primer.android.stripe.ach.implementation.payment.confirmation.presentation.CompleteStripeAchPaymentSessionDelegate
@@ -33,7 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -43,6 +46,12 @@ import kotlin.time.Duration.Companion.seconds
 @ExtendWith(MockKExtension::class)
 class StripeAchVaultPaymentDelegateTest {
     private lateinit var stripeAchVaultPaymentDelegate: StripeAchVaultPaymentDelegate
+
+    @MockK
+    private lateinit var paymentMethodTokenHandler: PaymentMethodTokenHandler
+
+    @MockK
+    private lateinit var resumePaymentHandler: PaymentResumeHandler
 
     @MockK
     private lateinit var pendingResumeHandler: PendingResumeHandler
@@ -78,8 +87,8 @@ class StripeAchVaultPaymentDelegateTest {
         stripeAchVaultPaymentDelegate =
             spyk(
                 StripeAchVaultPaymentDelegate(
-                    paymentMethodTokenHandler = mockk(),
-                    resumePaymentHandler = mockk(),
+                    paymentMethodTokenHandler = paymentMethodTokenHandler,
+                    resumePaymentHandler = resumePaymentHandler,
                     successHandler = successHandler,
                     errorHandler = errorHandler,
                     baseErrorResolver = baseErrorResolver,
@@ -182,32 +191,25 @@ class StripeAchVaultPaymentDelegateTest {
         }
 
     @Test
-    fun `when continueWithNewClientToken fails then error is handled`() =
+    fun `when continueWithNewClientToken fails then the failure is returned and not reported`() =
         runBlocking {
             // Arrange
             val exception = Exception("error")
             coEvery { resumeDecisionHandler.continueWithNewClientToken(any()) } returns Result.failure(exception)
-            val error = mockk<PrimerError>()
-            every { baseErrorResolver.resolve(any()) } returns error
-            coEvery { errorHandler.handle(any(), any()) } just Runs
 
             // Act
             val result = stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
 
             // Assert
-            assertTrue(result.isFailure)
+            assertEquals(exception, result.exceptionOrNull())
             coVerify {
                 resumeDecisionHandler.continueWithNewClientToken("clientToken")
-                errorHandler.handle(error = error, payment = null)
-            }
-            verify {
-                baseErrorResolver.resolve(exception)
             }
             coVerify(exactly = 0) { completeStripeAchPaymentSessionDelegate.invoke(any(), any(), any()) }
         }
 
     @Test
-    fun `given manual mode, when pending resume handler fails then error is handled`() =
+    fun `given manual mode, when pending resume handler fails then the failure is returned and not reported`() =
         runBlocking {
             // Arrange
             val stripeAchVaultDecision =
@@ -223,17 +225,12 @@ class StripeAchVaultPaymentDelegateTest {
             every { any<Date>().toIso8601String() } returns "iso8601"
             val exception = Exception("error")
             coEvery { pendingResumeHandler.handle(any()) } throws exception
-            val error = mockk<PrimerError>()
-            every { baseErrorResolver.resolve(any()) } returns error
-            coEvery { errorHandler.handle(any(), any()) } just Runs
 
             // Act
-            launch {
-                stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
-            }
-            delay(1.seconds)
+            val result = stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
 
             // Assert
+            assertEquals(exception, result.exceptionOrNull())
             coVerify {
                 resumeDecisionHandler.continueWithNewClientToken("clientToken")
                 completeStripeAchPaymentSessionDelegate.invoke("sdkCompleteUrl", null, any<Date>())
@@ -242,17 +239,10 @@ class StripeAchVaultPaymentDelegateTest {
                 config.settings.paymentHandling
                 pendingResumeHandler.handle(AchAdditionalInfo.MandateAccepted("iso8601"))
             }
-            coVerify {
-                resumeDecisionHandler.continueWithNewClientToken("clientToken")
-                errorHandler.handle(error = error, payment = null)
-            }
-            verify {
-                baseErrorResolver.resolve(exception)
-            }
         }
 
     @Test
-    fun `given manual mode, when manual flow success handler fails then error is handled`() =
+    fun `given manual mode, when manual flow success handler fails then the failure is returned and not reported`() =
         runBlocking {
             // Arrange
             val stripeAchVaultDecision =
@@ -269,35 +259,25 @@ class StripeAchVaultPaymentDelegateTest {
             val exception = Exception("error")
             coEvery { pendingResumeHandler.handle(any()) } just Runs
             coEvery { manualFlowSuccessHandler.handle() } throws exception
-            val error = mockk<PrimerError>()
-            every { baseErrorResolver.resolve(any()) } returns error
-            coEvery { errorHandler.handle(any(), any()) } just Runs
 
             // Act
-            launch {
-                stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
-            }
-            delay(1.seconds)
+            val result = stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
 
             // Assert
+            assertEquals(exception, result.exceptionOrNull())
             coVerify {
                 resumeDecisionHandler.continueWithNewClientToken("clientToken")
                 completeStripeAchPaymentSessionDelegate.invoke("sdkCompleteUrl", null, any<Date>())
                 manualFlowSuccessHandler.handle()
             }
-            coVerify {
-                resumeDecisionHandler.continueWithNewClientToken("clientToken")
-                errorHandler.handle(error = error, payment = null)
-            }
             verify {
                 config.settings.paymentHandling
                 pendingResumeHandler.handle(AchAdditionalInfo.MandateAccepted("iso8601"))
-                baseErrorResolver.resolve(exception)
             }
         }
 
     @Test
-    fun `given auto mode, when success handler fails then error is handled`() =
+    fun `given auto mode, when success handler fails then the failure is returned and not reported`() =
         runBlocking {
             // Arrange
             val stripeAchVaultDecision =
@@ -314,32 +294,25 @@ class StripeAchVaultPaymentDelegateTest {
             coEvery { successHandler.handle(any(), any()) } throws exception
             val payment = mockk<Payment>()
             every { paymentResultRepository.getPaymentResult().payment } returns payment
-            val error = mockk<PrimerError>()
-            every { baseErrorResolver.resolve(any()) } returns error
-            coEvery { errorHandler.handle(any(), any()) } just Runs
 
             // Act
-            launch {
-                stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
-            }
-            delay(1.seconds)
+            val result = stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
 
             // Assert
+            assertEquals(exception, result.exceptionOrNull())
             coVerify {
                 resumeDecisionHandler.continueWithNewClientToken("clientToken")
                 completeStripeAchPaymentSessionDelegate.invoke("sdkCompleteUrl", null, any<Date>())
                 successHandler.handle(payment = payment, additionalInfo = null)
-                errorHandler.handle(error = error, payment = null)
             }
             verify {
                 config.settings.paymentHandling
                 paymentResultRepository.getPaymentResult().payment
-                baseErrorResolver.resolve(exception)
             }
         }
 
     @Test
-    fun `given auto mode, when payment result repository fails then error is handled`() =
+    fun `given auto mode, when payment result repository fails then the failure is returned and not reported`() =
         runBlocking {
             // Arrange
             val stripeAchVaultDecision =
@@ -355,29 +328,48 @@ class StripeAchVaultPaymentDelegateTest {
             val exception = Exception("error")
             val payment = mockk<Payment>()
             every { paymentResultRepository.getPaymentResult().payment } throws exception
+
+            // Act
+            val result = stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
+
+            // Assert
+            assertEquals(exception, result.exceptionOrNull())
+            coVerify {
+                resumeDecisionHandler.continueWithNewClientToken("clientToken")
+                completeStripeAchPaymentSessionDelegate.invoke("sdkCompleteUrl", null, any<Date>())
+            }
+            verify {
+                config.settings.paymentHandling
+                paymentResultRepository.getPaymentResult().payment
+            }
+            coVerify(exactly = 0) {
+                successHandler.handle(payment = any(), additionalInfo = any())
+            }
+        }
+
+    @Test
+    fun `given a pending resume, when continueWithNewClientToken fails then the error is reported once`() =
+        runBlocking {
+            // Arrange
+            val exception = Exception("error")
+            coEvery { resumePaymentHandler.handle("resumeToken", any()) } returns
+                Result.success(PaymentDecision.Pending("clientToken", mockk()))
+            coEvery { resumeDecisionHandler.continueWithNewClientToken(any()) } returns Result.failure(exception)
             val error = mockk<PrimerError>()
             every { baseErrorResolver.resolve(any()) } returns error
             coEvery { errorHandler.handle(any(), any()) } just Runs
 
             // Act
-            launch {
-                stripeAchVaultPaymentDelegate.handleNewClientToken("clientToken", mockk())
-            }
-            delay(1.seconds)
+            val result = stripeAchVaultPaymentDelegate.resumePayment("resumeToken")
 
             // Assert
-            coVerify {
+            assertEquals(exception, result.exceptionOrNull())
+            coVerify(exactly = 1) {
                 resumeDecisionHandler.continueWithNewClientToken("clientToken")
-                completeStripeAchPaymentSessionDelegate.invoke("sdkCompleteUrl", null, any<Date>())
                 errorHandler.handle(error = error, payment = null)
             }
-            verify {
-                config.settings.paymentHandling
-                paymentResultRepository.getPaymentResult().payment
+            verify(exactly = 1) {
                 baseErrorResolver.resolve(exception)
-            }
-            coVerify(exactly = 0) {
-                successHandler.handle(payment = any(), additionalInfo = any())
             }
         }
 }
