@@ -66,6 +66,5 @@ internal class StripeAchVaultPaymentDelegate(
                         )
                 }
             }
-            .onFailure { handleError(it) }
             .map { /* no-op */ }
 }

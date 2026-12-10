@@ -19,8 +19,11 @@ import io.primer.android.payments.core.create.domain.handler.PaymentMethodTokenH
 import io.primer.android.payments.core.create.domain.model.PaymentDecision
 import io.primer.android.payments.core.errors.domain.model.PaymentError
 import io.primer.android.payments.core.resume.domain.handler.PaymentResumeHandler
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -178,6 +181,96 @@ internal class PaymentMethodPaymentDelegateTest {
         coVerify { paymentMethodPaymentDelegate.handleNewClientToken(any(), any()) }
         coVerify(exactly = 0) { successHandler.handle(paymentDecision.payment!!, null) }
         coVerify(exactly = 0) { errorHandler.handle(any(), any()) }
+    }
+
+    @Test
+    fun `resumePayment should report the failure once when handleNewClientToken fails`() {
+        // Arrange
+        val resumeToken = "token456"
+        val clientToken = "clientToken456"
+        val paymentDecision = PaymentDecision.Pending(clientToken, Payment("payment789", "order012"))
+        val exception = Exception()
+        val error = mockk<PrimerError>()
+
+        coEvery {
+            resumePaymentHandler.handle(resumeToken, any())
+        } returns Result.success(paymentDecision)
+        coEvery {
+            paymentMethodPaymentDelegate.handleNewClientToken(clientToken, any())
+        } returns Result.failure(exception)
+        every { baseErrorResolver.resolve(exception) } returns error
+        coEvery { errorHandler.handle(any(), any()) } just Runs
+
+        // Act
+        val result = runBlocking { paymentMethodPaymentDelegate.resumePayment(resumeToken) }
+
+        // Assert
+        assertEquals(exception, result.exceptionOrNull())
+        coVerify(exactly = 1) { paymentMethodPaymentDelegate.handleNewClientToken(clientToken, any()) }
+        coVerify(exactly = 1) { errorHandler.handle(any(), any()) }
+        coVerify { errorHandler.handle(error, null) }
+        coVerify(exactly = 0) { successHandler.handle(any(), any()) }
+    }
+
+    @Test
+    fun `resumePayment should report the failure with the created payment when handleNewClientToken fails`() {
+        // Arrange
+        val paymentMethodTokenData = mockk<PrimerPaymentMethodTokenData>(relaxed = true)
+        val intent = PrimerSessionIntent.CHECKOUT
+        val createdPayment = Payment("payment789", "order012")
+        val resumeToken = "token456"
+        val resumeClientToken = "clientToken456"
+        val exception = Exception()
+        val error = mockk<PrimerError>()
+
+        coEvery {
+            paymentMethodTokenHandler.handle(paymentMethodTokenData, intent)
+        } returns Result.success(PaymentDecision.Pending("clientToken123", createdPayment))
+        coEvery {
+            resumePaymentHandler.handle(resumeToken, createdPayment.id)
+        } returns Result.success(PaymentDecision.Pending(resumeClientToken, createdPayment))
+        coEvery {
+            paymentMethodPaymentDelegate.handleNewClientToken(resumeClientToken, any())
+        } returns Result.failure(exception)
+        every { baseErrorResolver.resolve(exception) } returns error
+        coEvery { errorHandler.handle(any(), any()) } just Runs
+
+        // Act
+        runBlocking {
+            paymentMethodPaymentDelegate.handlePaymentMethodToken(paymentMethodTokenData, intent)
+            paymentMethodPaymentDelegate.resumePayment(resumeToken)
+        }
+
+        // Assert
+        coVerify(exactly = 1) { errorHandler.handle(error, createdPayment) }
+        coVerify(exactly = 0) { successHandler.handle(any(), any()) }
+    }
+
+    @Test
+    fun `resumePayment should report a failure when the payment is pending without a required action`() {
+        // Arrange
+        val resumeToken = "token456"
+        // PaymentDecisionResolver maps PENDING without a client token to an empty one.
+        val paymentDecision = PaymentDecision.Pending("", Payment("payment789", "order012"))
+        val exception = Exception()
+        val error = mockk<PrimerError>()
+
+        coEvery {
+            resumePaymentHandler.handle(resumeToken, any())
+        } returns Result.success(paymentDecision)
+        coEvery {
+            paymentMethodPaymentDelegate.handleNewClientToken("", any())
+        } returns Result.failure(exception)
+        every { baseErrorResolver.resolve(exception) } returns error
+        coEvery { errorHandler.handle(any(), any()) } just Runs
+
+        // Act
+        val result = runBlocking { paymentMethodPaymentDelegate.resumePayment(resumeToken) }
+
+        // Assert
+        assertTrue(result.isFailure)
+        coVerify(exactly = 1) { errorHandler.handle(error, null) }
+        coVerify(exactly = 0) { successHandler.handle(any(), any()) }
     }
 
     @Test
