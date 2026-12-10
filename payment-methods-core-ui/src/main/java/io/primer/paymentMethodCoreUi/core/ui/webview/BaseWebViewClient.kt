@@ -21,6 +21,7 @@ abstract class BaseWebViewClient(
     private val url: String?,
     private val returnUrl: String?,
 ) : WebViewClient() {
+    private val intentLinkParser by lazy { WebLinkIntentParser.from(activity) }
     private val browserApps by lazy {
         activity.packageManager.queryIntentActivities(
             Intent(Intent.ACTION_VIEW).apply {
@@ -135,7 +136,7 @@ abstract class BaseWebViewClient(
     fun getIntentFromUri(uri: Uri?) =
         uri?.let { uri ->
             if (uri.scheme == INTENT_SCHEMA) {
-                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                intentLinkParser.parse(uri.toString())
             } else {
                 Intent(Intent.ACTION_VIEW).apply { data = uri }
             }
