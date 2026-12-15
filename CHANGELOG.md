@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fix
 
-- **webview**: sanitise intents parsed from intent:// links (ORC-9385)
-- **payments-core**: report a resumed payment that cannot continue (ORC-9735)
+- **webview**: open `intent://` links only as implicit, browsable intents
+- **payments-core**: report a failure when a resumed payment cannot continue
 
 ## 2.55.0 (2026-12-07)
 
