@@ -5,6 +5,13 @@ All notable changes to `primer-sdk-android` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2.55.1 (2026-12-15)
+
+### Fix
+
+- **webview**: sanitise intents parsed from intent:// links (ORC-9385)
+- **payments-core**: report a resumed payment that cannot continue (ORC-9735)
+
 ## 2.55.0 (2026-12-07)
 
 ### Feat
